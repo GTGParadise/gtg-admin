@@ -233,7 +233,23 @@ function aTile(j,click){const f=aStat(j.id);
   <div class="L"><span class="pill">${esc(pcode(j.num))}</span><b class="pn" title="${esc(j.name)}">${esc(j.name)}</b><span class="bdg ${stCls(j.status)}">${esc(j.status)}</span></div>
   <div class="R"><div class="ac"><button class="ib" data-act="aadd" data-pid="${j.id}" title="Add activity">＋</button></div><b>${f.pct}%</b><div class="bar" style="width:100%"><i style="width:${f.pct}%"></i></div><div class="mu">${f.done} of ${f.tot} done</div></div>
   <div class="mu full">Current ${f.cur} · Next ${f.nxt} · Pending ${f.pen}</div><div class="mu full">Next visit: <b>${esc(j.next)||"—"}</b></div></div>`}
-const ths=ids=>ids&&ids.length?`<div class="ths">${ids.map(id=>{needPh(id);return PH[id]?`<img src="${PH[id]}" data-act="ph" data-id="${id}">`:'<span class="th0">…</span>'}).join("")}</div>`:"";
+/* photo strip: first 4 in a row, then an arrow that opens all of them */
+const PHMAX=4;
+const ths=ids=>{if(!ids||!ids.length)return"";ids.forEach(needPh);
+  const one=id=>PH[id]?`<img src="${PH[id]}" data-act="ph" data-id="${id}" alt="">`:'<span class="th0">…</span>';
+  const more=ids.length-PHMAX;
+  return`<div class="ths">${ids.slice(0,PHMAX).map(one).join("")}${more>0?`<button class="thm" data-act="phall" data-ids="${ids.join(",")}" title="See all ${ids.length} photos" aria-label="See all ${ids.length} photos"><span>+${more}</span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></button>`:""}</div>`};
+let phGalT=null;
+function phGallery(ids){
+  clearInterval(phGalT);ids.forEach(needPh);
+  show(`<h3>Photos (${ids.length})</h3><div class="phg">${ids.map(id=>PH[id]?`<img src="${PH[id]}" data-g="${id}" alt="">`:`<span class="th0" data-w="${id}">…</span>`).join("")}</div><div class="acts"><button class="btn g" id="no">Close</button></div>`);
+  $("#no").onclick=()=>{clearInterval(phGalT);hide()};
+  const wire=()=>$("#box").querySelectorAll(".phg img[data-g]").forEach(im=>{if(im.onclick)return;im.onclick=e=>{e.stopPropagation();clearInterval(phGalT);
+    show(`<img src="${PH[im.dataset.g]}" style="width:100%;border-radius:8px" alt=""><div class="acts"><button class="btn g" id="no">Back to all photos</button></div>`);$("#no").onclick=()=>phGallery(ids)}});
+  wire();let n=0;
+  phGalT=setInterval(()=>{const w=$("#box").querySelectorAll(".phg [data-w]");if(!w.length||++n>40){clearInterval(phGalT);return}
+    w.forEach(sp=>{const id=sp.dataset.w;if(PH[id]){const im=document.createElement("img");im.src=PH[id];im.dataset.g=id;im.alt="";sp.replaceWith(im)}});wire()},400);
+}
 
 /* ===== Supabase ===== */
 const BUCKET="project-photos";
@@ -467,6 +483,7 @@ const actions={
     S.acts=S.acts.filter(x=>x.id!==a.id);save();render()},
   rmcur(el){const i=+el.dataset.i;remPh.push(curPh[i]);curPh.splice(i,1);drawPrev()},
   rmtmp(el){tmpPh.splice(+el.dataset.i,1);drawPrev()},
+  phall(el){phGallery((el.dataset.ids||"").split(",").filter(Boolean))},
   ph(el){const d=PH[el.dataset.id];if(!d)return;show(`<img src="${d}" style="width:100%;border-radius:8px"><div class="acts"><button class="btn g" id="no">Close</button></div>`);$("#no").onclick=hide},
   selp(el){selProj=el.dataset.pid||null;render()},
   padd(el){const f={money:addTxForm,inv:addInvForm}[tab];if(f)f(el.dataset.pid==='__none'?undefined:el.dataset.pid)},
@@ -1019,7 +1036,7 @@ const matRows=id=>(S.mats||[]).filter(m=>m.job===id).sort((x,y)=>(x.date||"").lo
 function vWorkOne(J){
   const rows=taskRows(J.id),mats=matRows(J.id);
   const tSum=rows.reduce((t,a)=>t+(+a.cost||0),0),mSum=mats.reduce((t,x)=>t+(+x.amt||0),0);
-  const trs=rows.map((a,i)=>`<tr data-rid="${a.id}"><td class="vn">${i+1}</td>
+  const trs=rows.map((a,i)=>[a,i+1]).reverse().map(([a,vn])=>`<tr data-rid="${a.id}"><td class="vn">${vn}</td>
     <td class="wrap"><b>${esc(a.title)}</b></td>
     <td class="tm">${tfmt(a.tin)}</td><td class="tm">${tfmt(a.tout)}</td>
     <td class="tm">${fdate(a.date)}</td>
