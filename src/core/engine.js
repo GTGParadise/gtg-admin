@@ -525,50 +525,111 @@ function invD(i){
   if(i.d)return i.d;const c=S.cfg.inv,au=autoOf(i.job);
   return{no:i.ref||"—",date:i.date,due:c.due,quote:"",...au,items:[{desc:"Services",spec:"",qty:"",rate:"",amt:+i.amt||0}],total:+i.amt||0,terms:[...c.terms],pay:{...c.pay},biz:bizOf()}}
 const longDate=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d||"");if(!m)return"";return new Date(+m[1],+m[2]-1,+m[3]).toLocaleDateString("en-GB",{day:"2-digit",month:"long",year:"numeric"})};
-function invHTML(d){
+/* ---- invoice content, split into parts so it can be flowed onto A4 pages ---- */
+const PGW=794,PGH=1122,PGTOP=36,PGBOT=48,PGCH=PGH-PGTOP-PGBOT;
+function invParts(d){
   const b=d.biz||{},p=d.pay||{},it=d.items||[],spec=it.some(x=>x.spec),qr=it.some(x=>+x.qty||+x.rate),total=+d.total||it.reduce((t,x)=>t+(+x.amt||0),0);
   const meta=(l,v)=>v?`<div class="im"><span>${l}</span><b>${esc(v)}</b></div>`:"";
   const contact=[b.phone&&"Phone: "+esc(b.phone),b.email&&"Email: "+esc(b.email),b.web&&"Website: "+esc(b.web)].filter(Boolean).join("&nbsp;&nbsp;&nbsp;&nbsp;");
   const cols=`<col style="width:8%"><col>${spec?'<col style="width:17%">':""}${qr?'<col style="width:9%"><col style="width:15%">':""}<col style="width:15%">`;
-  const rows=it.map((x,k)=>`<tr><td class="c">${String(k+1).padStart(2,"0")}</td><td>${esc(x.desc)}</td>${spec?`<td>${esc(x.spec)||""}</td>`:""}${qr?`<td class="c">${/^[\d.,]+$/.test(String(x.qty||"").trim())&&x.qty!==""?nf(String(x.qty).replace(/,/g,"")):esc(x.qty)}</td><td class="c">${+x.rate?nr(x.rate):""}</td>`:""}<td class="c">${nf(x.amt)}</td></tr>`).join("");
-  const terms=(d.terms||[]).map(t=>{const m=/^([A-Z][^:.]{2,40}):\s+(.+)$/.exec(t);return`<li>${m?`<b>${esc(m[1])}:</b> ${esc(m[2])}`:esc(t)}</li>`}).join("");
-  return`<div class="isheet"><div class="ihd">${S.cfg.logo?`<img class="ilogo" src="${esc(S.cfg.logo)}" alt="">`:""}<div class="itx"><div class="inm">${esc(b.name)}</div><div class="itg">${esc(b.tag)}</div></div></div>
+  const thead=`<thead><tr><th>S.No</th><th class="l">Description</th>${spec?'<th class="l">Specification</th>':""}${qr?"<th>Qty</th><th>Unit Price (₹)</th>":""}<th>Amount (₹)</th></tr></thead>`;
+  const rows=it.map((x,k)=>`<tr${k%2?"":' class="z"'}><td class="c">${String(k+1).padStart(2,"0")}</td><td>${esc(x.desc)}</td>${spec?`<td>${esc(x.spec)||""}</td>`:""}${qr?`<td class="c">${/^[\d.,]+$/.test(String(x.qty||"").trim())&&x.qty!==""?nf(String(x.qty).replace(/,/g,"")):esc(x.qty)}</td><td class="c">${+x.rate?nr(x.rate):""}</td>`:""}<td class="c">${nf(x.amt)}</td></tr>`);
+  const terms=(d.terms||[]).map(t=>{const m=/^([A-Z][^:.]{2,40}):\s+(.+)$/.exec(t);return m?`<b>${esc(m[1])}:</b> ${esc(m[2])}`:esc(t)});
+  const head=`<div class="ihd">${S.cfg.logo?`<img class="ilogo" src="${esc(S.cfg.logo)}" alt="">`:""}<div class="itx"><div class="inm">${esc(b.name)}</div><div class="itg">${esc(b.tag)}</div></div></div>
   <div class="icn">${contact}</div><div class="irule"></div><div class="ittl">INVOICE</div>
   <div class="imr">${meta("INVOICE NO.",d.no)}${meta("INVOICE DATE",longDate(d.date))}${meta("PAYMENT DUE",d.due)}${meta("AGAINST QUOTATION",d.quote)}</div>
   <div class="imr">${meta("CUSTOMER NAME",d.cust)}${meta("SITE LOCATION",d.site)}</div>
   ${d.addr?`<div class="ilb">BILLING ADDRESS:</div><div class="ilv">${esc(d.addr)}</div>`:""}
-  ${d.title?`<div class="ilb">PROJECT:</div><div class="ilv">${esc(d.title)}</div>`:""}
-  <table class="itb"><colgroup>${cols}</colgroup><thead><tr><th>S.No</th><th class="l">Description</th>${spec?'<th class="l">Specification</th>':""}${qr?"<th>Qty</th><th>Unit Price (₹)</th>":""}<th>Amount (₹)</th></tr></thead><tbody>${rows}</tbody></table>
-  <div class="itot"><span>Total Invoice Value</span><b>₹${nf(total)}</b></div><div class="iw">Amount in Words: ${esc(inWords(total))}</div>
-  ${terms?`<div class="ish">TERMS &amp; CONDITIONS</div><ul class="itm2">${terms}</ul>`:""}
-  <div class="ish n">Payment Details</div><div class="ipg"><div><span>ACCOUNT NAME</span>${esc(p.name)}</div><div><span>BANK &amp; BRANCH</span>${esc(p.bank)}</div><div><span>ACCOUNT NO.</span>${esc(p.acc)}</div><div><span>IFSC / UPI</span>${esc(p.ifsc)}</div></div>
+  ${d.title?`<div class="ilb">PROJECT:</div><div class="ilv">${esc(d.title)}</div>`:""}`;
+  const tot=`<div class="itot"><span>Total Invoice Value</span><b>₹${nf(total)}</b></div><div class="iw">Amount in Words: ${esc(inWords(total))}</div>`;
+  const payfoot=`<div class="ish n">Payment Details</div><div class="ipg"><div><span>ACCOUNT NAME</span>${esc(p.name)}</div><div><span>BANK &amp; BRANCH</span>${esc(p.bank)}</div><div><span>ACCOUNT NO.</span>${esc(p.acc)}</div><div><span>IFSC / UPI</span>${esc(p.ifsc)}</div></div>
   <div class="ifoot"><div class="isg"><div><b>${esc(d.cust)}</b><small>(Received By / Signature)</small></div><div class="r"><b>For ${esc(b.name)}</b><small>(Authorized Signatory)</small></div></div>
-  <div class="ithx">— Thank you for choosing ${esc(b.name)} —</div></div></div>`}
+  <div class="ithx">— Thank you for choosing ${esc(b.name)} —</div></div>`;
+  return{b,head,cols,thead,rows,tot,terms,payfoot}}
+
+/* ---- A4 pagination: items/lines are never split across pages, and the preview and the PDF use these very same pages ---- */
+function ivHost(){const h=document.createElement("div");h.style.cssText="position:fixed;left:-12000px;top:0;width:"+PGW+"px;background:#fff;pointer-events:none";document.body.appendChild(h);return h}
+function ivPaginate(d,host){
+  const P=invParts(d),pages=[],mk=(h,c)=>{const e=document.createElement("div");if(c)e.className=c;if(h)e.innerHTML=h;return e};
+  let box,tbl=null,ul=null,termsOn=false;
+  const base=()=>pages.length>1?1:0;                                   /* children that are the running header */
+  const fits=()=>{const l=box.lastElementChild;return!l||l.getBoundingClientRect().bottom<=box.getBoundingClientRect().top+PGCH+.5};
+  const newPage=()=>{const pg=mk("","ipage");box=mk("","ipc");pg.appendChild(box);host.appendChild(pg);pages.push(pg);tbl=ul=null;
+    if(pages.length>1)box.appendChild(mk(`<b>${esc(P.b.name)}</b><span>Invoice ${esc(d.no)} (continued)</span>`,"icont"))};
+  const put=el=>{box.appendChild(el);if(fits()||box.children.length===base()+1)return;box.removeChild(el);newPage();box.appendChild(el)};
+  const mkTable=()=>{const t=document.createElement("table");t.className="itb";t.innerHTML=`<colgroup>${P.cols}</colgroup>${P.thead}<tbody></tbody>`;return t};
+  const rowEl=h=>{const t=document.createElement("tbody");t.innerHTML=h;return t.firstElementChild};
+  function placeRow(tr,tail){
+    for(;;){
+      const fresh=!tbl;if(fresh){tbl=mkTable();box.appendChild(tbl)}
+      const body=tbl.tBodies[0];body.appendChild(tr);
+      const tl=tail?mk(tail,"itw"):null;if(tl)box.appendChild(tl);
+      if(fits()||(fresh&&box.children.length===base()+1+(tl?1:0)))return;     /* fits, or it is simply taller than a page */
+      body.removeChild(tr);if(tl)box.removeChild(tl);if(fresh)box.removeChild(tbl);
+      newPage()}}
+  function placeTerm(h){
+    for(;;){
+      const fresh=!ul;let hd=null;
+      if(fresh){hd=mk(termsOn?"TERMS &amp; CONDITIONS (CONTINUED)":"TERMS &amp; CONDITIONS","ish");ul=document.createElement("ul");ul.className="itm2";box.appendChild(hd);box.appendChild(ul)}
+      const li=document.createElement("li");li.innerHTML=h;ul.appendChild(li);
+      if(fits()||(fresh&&box.children.length===base()+2)){termsOn=true;return}
+      ul.removeChild(li);if(fresh){box.removeChild(ul);box.removeChild(hd)}
+      newPage()}}
+  newPage();put(mk(P.head,"ihw"));
+  if(!P.rows.length){const t=mkTable();put(t);put(mk(P.tot,"itw"))}
+  else{P.rows.forEach((h,i)=>placeRow(rowEl(h),i===P.rows.length-1?P.tot:""));tbl=null}
+  P.terms.forEach(placeTerm);
+  put(mk(P.payfoot,"ipf"));
+  if(pages.length>1)pages.forEach((pg,i)=>pg.appendChild(mk("Page "+(i+1)+" of "+pages.length,"ipn")));
+  return pages}
+const invHTML=d=>{const h=ivHost();try{return ivPaginate(d,h).map(p=>p.outerHTML).join("")}finally{h.remove()}};
 
 /* ---- PDF ---- */
 const H2P="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js";
 const loadH2P=()=>new Promise((res,rej)=>{if(window.html2pdf)return res();const x=document.createElement("script");x.src=H2P;x.onload=res;x.onerror=()=>rej(new Error("could not load the PDF library"));document.head.appendChild(x)});
 const ivFile=d=>"Invoice_"+String(d.no||"").replace(/[^A-Za-z0-9]+/g,"-").replace(/^-|-$/g,"")+(d.cust?"_"+d.cust.replace(/[^A-Za-z0-9]+/g,"-").replace(/^-|-$/g,""):"")+".pdf";
+/* one canvas per page keeps memory low (long invoices no longer build one giant image) */
 async function ivPdf(d){
   await loadH2P();
-  const host=document.createElement("div");host.style.cssText="position:fixed;left:-12000px;top:0;width:794px;background:#fff";host.innerHTML=invHTML(d);document.body.appendChild(host);
-  try{await Promise.all([...host.querySelectorAll("img")].map(im=>im.complete?1:new Promise(r=>{im.onload=im.onerror=r})));
-    return await window.html2pdf().set({margin:0,image:{type:"jpeg",quality:.96},html2canvas:{scale:2.5,useCORS:true,backgroundColor:"#ffffff",windowWidth:794},jsPDF:{unit:"pt",format:"a4",orientation:"portrait"},pagebreak:{mode:["css"]}}).from(host.firstElementChild).outputPdf("blob")}
-  finally{host.remove()}}
+  const host=ivHost();
+  try{const pages=ivPaginate(d,host);
+    await Promise.all([...host.querySelectorAll("img")].map(im=>im.complete?1:new Promise(r=>{im.onload=im.onerror=r})));
+    const opt={margin:0,image:{type:"jpeg",quality:.95},html2canvas:{scale:2.2,useCORS:true,backgroundColor:"#ffffff",windowWidth:PGW},jsPDF:{unit:"pt",format:"a4",orientation:"portrait"},pagebreak:{mode:[]}};
+    let pdf=null;
+    for(const pg of pages){
+      const w=window.html2pdf().set(opt).from(pg);
+      if(!pdf){pdf=await w.toPdf().get("pdf");continue}
+      const cv=await w.toCanvas().get("canvas"),pw=pdf.internal.pageSize.getWidth();
+      pdf.addPage();pdf.addImage(cv.toDataURL("image/jpeg",.95),"JPEG",0,0,pw,pw*cv.height/cv.width)}
+    return pdf.output("blob")}
+  finally{host.remove();document.querySelectorAll(".html2pdf__overlay").forEach(x=>x.remove())}}
+/* the file is built once per invoice version; every later download reuses it, so you can download as often as you like */
+let IVBUSY=false,IVC={k:"",blob:null};
+const ivKey=d=>JSON.stringify([d,(S.cfg.logo||"").length,(S.cfg.logo||"").slice(-40)]);
+function ivSaveBlob(blob,name){const u=URL.createObjectURL(blob),a=document.createElement("a");a.href=u;a.download=name;a.rel="noopener";a.style.display="none";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(u);a.remove()},60000)}
+const ivBtns=on=>document.querySelectorAll('[data-act="ivpdl"],[data-act="ivpsh"],[data-act="ivdl"]').forEach(b=>{b.disabled=!on;b.style.opacity=on?"":".55"});
 async function ivDownload(d,share){
-  toast("Preparing PDF…");
-  try{const blob=await ivPdf(d),name=ivFile(d);
-    if(share&&navigator.canShare){const f=new File([blob],name,{type:"application/pdf"});if(navigator.canShare({files:[f]})){await navigator.share({files:[f],title:name});return}}
-    const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},5000);toast("PDF downloaded")}
-  catch(e){if(e&&e.name==="AbortError")return;toast("Could not create the PDF – check your internet and try again")}}
+  if(IVBUSY)return toast("Still preparing the PDF…");
+  IVBUSY=true;ivBtns(false);
+  try{const k=ivKey(d),name=ivFile(d);let blob;
+    if(IVC.k===k&&IVC.blob)blob=IVC.blob;
+    else{toast("Preparing PDF…");blob=await ivPdf(d);IVC={k,blob}}
+    if(share&&navigator.canShare){
+      try{const f=new File([blob],name,{type:"application/pdf"});if(navigator.canShare({files:[f]})){await navigator.share({files:[f],title:name});return}}
+      catch(e){if(e&&e.name==="AbortError")return}}                    /* share not allowed here -> fall back to a normal download */
+    ivSaveBlob(blob,name);toast("PDF downloaded")}
+  catch(e){toast("Could not create the PDF – check your internet and try again")}
+  finally{IVBUSY=false;ivBtns(true)}}
 
-/* ---- preview ---- */
+/* ---- preview: shows the exact pages that go into the PDF ---- */
 let PVD=null;
 function ivPrevOpen(d){
-  PVD=d;const o=$("#ivp");
-  o.innerHTML=`<div class="ivh"><button class="hb" data-act="ivpx" aria-label="Close preview">${SV('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>')}</button><h2>${esc(d.no||"Invoice")}</h2>${navigator.canShare?`<button class="hb" data-act="ivpsh" aria-label="Share PDF" title="Share">${SV('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>')}</button>`:""}<button class="sv" data-act="ivpdl">${ICDL} Download</button></div><div class="ivpb" id="ivpb">${invHTML(d)}</div>`;
-  o.classList.add("on");ivFit();history.pushState(navSnap(),"")}
-function ivFit(){const b=$("#ivpb"),sh=b&&b.firstElementChild;if(!sh)return;sh.style.zoom=Math.min(1.2,(b.clientWidth-16)/794)}
+  PVD=d;const o=$("#ivp"),host=ivHost();let pages;
+  try{pages=ivPaginate(d,host)}catch(e){host.remove();return toast("Could not build the preview")}
+  o.innerHTML=`<div class="ivh"><button class="hb" data-act="ivpx" aria-label="Close preview">${SV('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>')}</button><h2>${esc(d.no||"Invoice")}<small>PDF preview · ${pages.length} page${pages.length>1?"s":""} · A4</small></h2>${navigator.canShare?`<button class="hb" data-act="ivpsh" aria-label="Share PDF" title="Share">${SV('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>')}</button>`:""}<button class="sv" data-act="ivpdl">${ICDL} Download</button></div><div class="ivpb" id="ivpb"></div>`;
+  const b=$("#ivpb");pages.forEach(p=>{const w=document.createElement("div");w.className="ipw";w.appendChild(p);b.appendChild(w)});host.remove();
+  o.classList.add("on");ivFit();b.scrollTop=0;history.pushState(navSnap(),"")}
+function ivFit(){const b=$("#ivpb");if(!b)return;const s=Math.min(1.25,Math.max(.25,(b.clientWidth-16)/PGW));b.querySelectorAll(".ipw").forEach(w=>{w.style.width=PGW*s+"px";w.style.height=PGH*s+"px";w.firstElementChild.style.transform="scale("+s+")"})}
 window.addEventListener("resize",ivFit);
 function ivPrevClose(){$("#ivp").classList.remove("on");$("#ivp").innerHTML="";PVD=null}
 
@@ -585,6 +646,7 @@ function ivOpen(pid,inv){
   else{const au=autoOf(job);
     IV={id:null,legacy:false,job,status:"Not sent",no:nextInvNo(today()),date:today(),due:c.due||"",quote:"",...au,auto:au,items:[IVBLANK()],pay:{...c.pay},biz:bizOf(),terms:c.terms.join("\n"),dflt:false,dirty:false}}
   ivRender(0);$("#iv").classList.add("on");history.pushState(navSnap(),"")}
+const ICGRIP='<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.8"/><circle cx="15" cy="6" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="18" r="1.8"/><circle cx="15" cy="18" r="1.8"/></svg>';
 const fld=(l,h,req)=>`<div class="f"><label>${l}${req?" *":""}</label>${h}</div>`;
 const tin=(k,v,ph,id,ro)=>`<input ${id?`id="${id}"`:""} data-iv="${k}" value="${esc(v)}" ${ph?`placeholder="${esc(ph)}"`:""} ${ro?"readonly":""} autocomplete="off">`;
 function ivRender(keep){
@@ -602,10 +664,10 @@ function ivRender(keep){
     ${fld("Billing address",`<textarea data-iv="addr" rows="2">${esc(c.addr)}</textarea>`)}
     ${fld("Site location",tin("site",c.site))}${fld("Project / work title",tin("title",c.title))}</div>
    <div class="ivs"><h3>Items</h3>
-    ${c.items.map((x,i)=>`<div class="itm"><div class="itr"><b>Item ${i+1}</b>${c.items.length>1?`<button class="ib d" data-act="ivrm" data-i="${i}" title="Remove item">${ICD}</button>`:""}</div>
+    <div class="itl" id="itl">${c.items.map((x,i)=>`<div class="itm" data-card="${i}"><div class="itr"><b>Item ${i+1}</b>${c.items.length>1?`<span class="ita"><button class="ib d" data-act="ivrm" data-i="${i}" title="Remove item" aria-label="Remove item ${i+1}">${ICD}</button><button class="ib grip" type="button" data-grip="${i}" title="Drag to reorder" aria-label="Drag to reorder item ${i+1}">${ICGRIP}</button></span>`:""}</div>
       <div class="f"><label>Description *</label><input data-i="${i}" data-f="desc" value="${esc(x.desc)}" autocomplete="off"></div>
       <div class="f"><label>Specification (optional)</label><input data-i="${i}" data-f="spec" value="${esc(x.spec)}" autocomplete="off"></div>
-      <div class="g3"><div class="f"><label>Qty</label><input data-i="${i}" data-f="qty" inputmode="decimal" value="${esc(x.qty)}"></div><div class="f"><label>Unit price</label><input data-i="${i}" data-f="rate" inputmode="decimal" value="${esc(x.rate)}"></div><div class="f"><label>Amount *</label><input data-i="${i}" data-f="amt" inputmode="decimal" value="${esc(x.amt)}"></div></div></div>`).join("")}
+      <div class="g3"><div class="f"><label>Qty</label><input data-i="${i}" data-f="qty" inputmode="decimal" value="${esc(x.qty)}"></div><div class="f"><label>Unit price</label><input data-i="${i}" data-f="rate" inputmode="decimal" value="${esc(x.rate)}"></div><div class="f"><label>Amount *</label><input data-i="${i}" data-f="amt" inputmode="decimal" value="${esc(x.amt)}"></div></div></div>`).join("")}</div>
     <button class="btn g full" data-act="ivadd">＋ Add item</button>
     <div class="ivtot"><span>Total</span><b id="ivtot">₹${nf(tot)}</b></div><div class="mu">Qty × unit price fills the amount; you can still change the amount.</div></div>
    <div class="ivs"><details><summary>Payment details <small>${esc(c.pay.name)} · ${esc(c.pay.bank)}</small></summary>
@@ -656,6 +718,47 @@ Object.assign(actions,{
   ivpx(){ivPrevClose()},ivpdl(){if(PVD)ivDownload(PVD)},ivpsh(){if(PVD)ivDownload(PVD,true)},
   ivview(el){const i=S.inv.find(x=>x.id===el.dataset.id);if(i){if(isUp(i))ivUpOpen(i);else ivPrevOpen(invD(i))}},
   ivdl(el){const i=S.inv.find(x=>x.id===el.dataset.id);if(i){if(isUp(i))ivUpOpen(i,true);else ivDownload(invD(i))}}});
+
+/* ---- drag the 6-dot handle to reorder items (touch + mouse); ArrowUp/ArrowDown on the handle also works ---- */
+let DRG=null;
+function ivDragPlace(){
+  const D=DRG;if(!D)return;
+  for(let n=0;n<10;n++){
+    let r=D.card.getBoundingClientRect();
+    D.dy+=(D.y-D.gy)-r.top;D.card.style.transform=`translateY(${D.dy}px)`;      /* card follows the finger */
+    r=D.card.getBoundingClientRect();
+    const mid=r.top+r.height/2,nx=D.card.nextElementSibling,pv=D.card.previousElementSibling;let sw=false;
+    if(nx){const q=nx.getBoundingClientRect();if(mid>q.top+q.height/2){D.list.insertBefore(nx,D.card);sw=true}}
+    if(!sw&&pv){const q=pv.getBoundingClientRect();if(mid<q.top+q.height/2){D.list.insertBefore(D.card,pv);sw=true}}
+    if(!sw)return}
+}
+function ivDragTick(){
+  const D=DRG;if(!D)return;
+  const r=D.sc.getBoundingClientRect(),z=70;let v=0;
+  if(D.y<r.top+z)v=-Math.ceil((r.top+z-D.y)/5);else if(D.y>r.bottom-z)v=Math.ceil((D.y-(r.bottom-z))/5);
+  v=Math.max(-26,Math.min(26,v));if(v){D.sc.scrollTop+=v;ivDragPlace()}
+  D.raf=requestAnimationFrame(ivDragTick)}
+function ivDragEnd(){
+  const D=DRG;if(!D)return;DRG=null;cancelAnimationFrame(D.raf);
+  D.card.classList.remove("drag");D.card.style.transform="";D.list.classList.remove("dragging");
+  try{D.g.releasePointerCapture(D.id)}catch(_){}
+  const ord=[...D.list.children].map(c=>+c.dataset.card);
+  if(IV&&ord.length===IV.items.length&&ord.some((v,i)=>v!==i)){IV.items=ord.map(i=>IV.items[i]);IV.dirty=true;ivRender(1)}}
+document.addEventListener("pointerdown",e=>{
+  const g=e.target.closest&&e.target.closest("#iv .grip");if(!g||!IV||DRG||(e.pointerType==="mouse"&&e.button!==0))return;
+  const card=g.closest(".itm"),list=card&&card.parentElement,sc=$("#iv .ivb");if(!card||!list||!sc)return;
+  e.preventDefault();try{g.setPointerCapture(e.pointerId)}catch(_){}
+  DRG={g,card,list,sc,id:e.pointerId,gy:e.clientY-card.getBoundingClientRect().top,y:e.clientY,dy:0,raf:0};
+  card.classList.add("drag");list.classList.add("dragging");ivDragTick()});
+document.addEventListener("pointermove",e=>{if(!DRG||e.pointerId!==DRG.id)return;e.preventDefault();DRG.y=e.clientY;ivDragPlace()},{passive:false});
+document.addEventListener("pointerup",e=>{if(DRG&&e.pointerId===DRG.id)ivDragEnd()});
+document.addEventListener("pointercancel",e=>{if(DRG&&e.pointerId===DRG.id)ivDragEnd()});
+document.addEventListener("keydown",e=>{
+  const g=e.target.closest&&e.target.closest("#iv .grip");if(!g||!IV)return;
+  const dir=e.key==="ArrowUp"?-1:e.key==="ArrowDown"?1:0;if(!dir)return;
+  e.preventDefault();const i=+g.dataset.grip,j=i+dir;if(j<0||j>=IV.items.length)return;
+  const[x]=IV.items.splice(i,1);IV.items.splice(j,0,x);IV.dirty=true;ivRender(1);
+  const n=$(`#iv .grip[data-grip="${j}"]`);if(n)n.focus()});
 
 /* ================= upload your own invoice (PDF) – only inside a project ================= */
 const upBar=()=>`<div class="upl"><div><b>Upload your own invoice</b><div class="mu">Add a PDF to this project only</div></div><button class="btn sm" data-act="ivup">Upload PDF</button><input type="file" id="ivfile" accept="application/pdf,.pdf" hidden></div>`;
