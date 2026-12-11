@@ -10,6 +10,9 @@ const DEF={appName:"GTG Paradise",labels:{cust:"Customers",work:"Project",money:
  mode:"light",logo:"",accent:"#0D9488",bright:100,cats:["Materials","Travel","Labour","Tools","Food","Rent","Other","Invoice payment"]};
 const mergeCfg=c=>{const r={...DEF,...(c||{}),labels:{...DEF.labels,...(c&&c.labels)},add:{...DEF.add,...(c&&c.add)},cats:c&&c.cats&&c.cats.length?c.cats:[...DEF.cats]};delete r.labels.cmp;delete r.add.email;delete r.add.source;{const OLD={title:"New job",btn:"Add job",num:"Job number (auto)",name:"Job name",contact:"Contact"};Object.keys(OLD).forEach(k=>{if(r.add[k]===OLD[k]||r.add[k]==="Project number (auto)")r.add[k]=DEF.add[k]})}if(r.labels.work==="Work")r.labels.work="Project";if(r.labels.website==="Website Editor")r.labels.website="Customer App";r.mode="light";r.accent=DEF.accent;r.bright=100;{const ci=(c&&c.inv)||{};r.inv={...INVDEF,...ci,pay:{...INVDEF.pay,...ci.pay},terms:Array.isArray(ci.terms)&&ci.terms.length?ci.terms:[...INVDEF.terms]}}return r};
 let S={jobs:[],customers:[],tx:[],inv:[],acts:[],mats:[],cfg:mergeCfg()},tab="cust",D=null;
+/* remember the open page across a refresh (sessionStorage = this browser tab only) */
+const NAVK="gtg_nav";let restoreNav=null;
+try{restoreNav=JSON.parse(sessionStorage.getItem(NAVK)||"null")}catch(e){restoreNav=null}
 const $=s=>document.querySelector(s);
 const SV=p=>`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 const ICP='<svg class="ic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>';
@@ -288,6 +291,7 @@ async function sbRun(){
   finally{SB.busy=false}
 }
 async function fetchAll(t){let out=[],from=0;for(;;){const {data,error}=await SB.client.from(t).select("*").order("id").range(from,from+999);if(error){if(t==="project_materials"&&isMissingTable(error)){SB.noMat=true;return[]}throw error}out=out.concat(data||[]);if(!data||data.length<1000)break;from+=1000}return out}
+const matFromRow=r=>({id:r.id,job:r.project_id||"",name:r.material||"",amt:+r.amount||0,qty:r.quantity||"",date:r.bought_on||"",who:r.bought_by||"",photos:(r.photos||[]).map(p=>p.id),created:Date.parse(r.created_at)||0});
 async function sbFetch(){
   const [cu,pj,iv,ac,tx,ph,mt]=await Promise.all(SBT.map(fetchAll));
   const st=await SB.client.from("app_settings").select("data").maybeSingle();if(st.error)throw st.error;
@@ -297,7 +301,7 @@ async function sbFetch(){
     jobs:pj.map(r=>({id:r.id,num:r.num,name:r.name,location:r.location,contact:r.contact,email:r.email,source:r.source,status:r.status,pending:r.pending,next:r.next_visit||"",note:r.note,customer:r.customer_id||""})),
     inv:iv.map(r=>{const o={id:r.id,job:r.project_id||"",amt:+r.amount,status:r.status,ref:r.ref,date:r.invoice_date},d=r.details||invMirror()[r.id];if(d)o.d=d;return o}),
     acts:ac.map(r=>({id:r.id,job:r.project_id||"",title:r.title,date:r.activity_date,status:r.status,notes:r.notes,tin:r.time_in||"",tout:r.time_out||"",cost:+r.amount_spent||0,photos:byAct[r.id]||[],created:Date.parse(r.created_at)||0,...(r.from_activity?{from:r.from_activity}:{})})),
-    mats:mt.map(r=>({id:r.id,job:r.project_id||"",name:r.material||"",amt:+r.amount||0,qty:r.quantity||"",date:r.bought_on||"",who:r.bought_by||"",photos:(r.photos||[]).map(p=>p.id),created:Date.parse(r.created_at)||0})),
+    mats:mt.map(matFromRow),
     tx:tx.map(r=>({id:r.id,type:r.type,amt:+r.amount,cat:r.categories&&r.categories.length?r.categories:["Other"],job:r.project_id||"",date:r.tx_date,note:r.note,...(r.invoice_id?{inv:r.invoice_id}:{})}))};
 }
 async function sbStart(session){
@@ -320,7 +324,7 @@ async function sbStart(session){
       fixNums();apply(S.cfg);
       SB.last=lastOf(rowsOf());if(pushMats)SB.last.project_materials=new Map();fixCodes();SB.lastCfg=cl2.cfg?JSON.stringify(S.cfg):"";
     }
-    SB.on=true;SB.loading=false;hide();render();sbWatch();
+    SB.on=true;SB.loading=false;hide();render();restoreNav=null;sbWatch();
     SB.dirty=true;await sbRun();
     if(!SB.dirty&&!SB.retry){try{localStorage.removeItem("wmt")}catch(e){}}
   }catch(e){SB.loading=false;SB.on=false;setStatus("⚠ Could not load from Supabase: "+(e.message||e)+" — working locally");toast("Supabase load failed")}
@@ -339,12 +343,32 @@ async function sbPullNext(){
   try{const {data,error}=await SB.client.from("projects").select("id,next_visit");if(error)throw error;
     if(SB.dirty||SB.busy)return;(data||[]).forEach(r=>sbApplyNext(r.id,r.next_visit))}catch(e){}
 }
+/* raw-materials sync: pull other admins' changes to project_materials */
+let matPullT=null;
+const matPullSoon=()=>{clearTimeout(matPullT);matPullT=setTimeout(sbPullMats,400)};
+async function sbPullMats(){
+  if(!SB.on||SB.noMat||SB.dirty||SB.busy||SB.loading)return;
+  if($("#ov").classList.contains("on")||$("#ov2").classList.contains("on"))return;
+  try{const rows=await fetchAll("project_materials");
+    if(!SB.on||SB.noMat||SB.dirty||SB.busy||SB.loading)return;
+    const next=rows.map(matFromRow),sig=a=>JSON.stringify(a.map(x=>[x.id,x.job,x.name,x.amt,x.qty,x.date,x.who,x.photos]).sort());
+    if(sig(next)===sig(S.mats||[]))return;
+    rows.forEach(r=>(r.photos||[]).forEach(p=>{if(p&&p.id&&p.path)PHP[p.id]=p.path}));
+    S.mats=next;
+    try{localStorage.setItem("wmt_mats",JSON.stringify(S.mats))}catch(e){}
+    SB.last.project_materials=lastOf(rowsOf()).project_materials;
+    const ae=document.activeElement,typing=ae&&/^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName);
+    if(!typing&&tab==="work")renderView();
+  }catch(e){}
+}
 function sbWatch(){
   if(SB.ch||!SB.client)return;
   try{SB.ch=SB.client.channel("wmt-next-visit").on("postgres_changes",{event:"*",schema:"public",table:"projects"},p=>{
-    if(SB.dirty||SB.busy||SB.loading||!p.new||!p.new.id)return;sbApplyNext(p.new.id,p.new.next_visit)}).subscribe()}catch(e){}
-  document.addEventListener("visibilitychange",sbPullNext);
+    if(SB.dirty||SB.busy||SB.loading||!p.new||!p.new.id)return;sbApplyNext(p.new.id,p.new.next_visit)})
+    .on("postgres_changes",{event:"*",schema:"public",table:"project_materials"},matPullSoon).subscribe()}catch(e){}
+  document.addEventListener("visibilitychange",()=>{sbPullNext();if(!document.hidden)sbPullMats()});
   setInterval(sbPullNext,30000);
+  setInterval(()=>{if(!document.hidden)sbPullMats()},20000);
 }
 async function initSB(){
   try{
@@ -412,7 +436,7 @@ const actions={
     await SB.client.auth.signOut();SB.on=false;SB.uid=null;
     S={jobs:[],customers:[],tx:[],inv:[],acts:[],mats:[],cfg:mergeCfg()};SB.who="";[PH,PHP].forEach(o=>Object.keys(o).forEach(k=>delete o[k]));
     try{localStorage.removeItem("wmt");localStorage.removeItem("wmt_ph");localStorage.removeItem("wmt_mats");localStorage.removeItem("wmt_invd")}catch(e){}
-    apply(S.cfg);tab="cust";D=null;render();sbLoginForm()},
+    restoreNav=null;try{sessionStorage.removeItem(NAVK)}catch(e){}apply(S.cfg);tab="cust";D=null;render();sbLoginForm()},
   asel(el){selAct=el.dataset.pid||null;render()},
   aadd(el){addActForm(el.dataset.pid)},
   wopen(el){selWork=el.dataset.pid||null;wtab="tasks";wInfo=false;render();window.scrollTo(0,0)},
@@ -459,7 +483,7 @@ const actions={
 document.addEventListener("click",e=>{
   document.querySelectorAll("details.dd[open]").forEach(d=>{if(!d.contains(e.target))d.open=false});
   const t=e.target.closest("[data-act]");if(t){if(t.dataset.act==="wopen"&&e.target.closest("input,select,label,button,.nv2"))return;actions[t.dataset.act](t);return}
-  const n=e.target.closest("[data-tab]");if(n){if($("#ov2").classList.contains("on"))$("#no2").click();if(!$("#sbin,#sbsetup"))hide();if(tab==="settings"){apply(S.cfg);D=null}tab=n.dataset.tab;selCust=selProj=selAct=selWork=selIn=null;wtab="tasks";wInfo=false;wq="";cview="active";cq="";render();window.scrollTo(0,0)}
+  const n=e.target.closest("[data-tab]");if(n){if($("#ov2").classList.contains("on"))$("#no2").click();if(!$("#sbin,#sbsetup"))hide();if(tab==="settings"){apply(S.cfg);D=null}restoreNav=null;tab=n.dataset.tab;selCust=selProj=selAct=selWork=selIn=null;wtab="tasks";wInfo=false;wq="";cview="active";cq="";render();window.scrollTo(0,0)}
 });
 document.addEventListener("input",e=>{
   const t=e.target;if(t.classList)t.classList.remove("bad");
@@ -1176,7 +1200,16 @@ function overview(mode){const P=projs();return P.length?`<div class="pgrid">${P.
 
 
 function renderFlt(){$("#flt").innerHTML=""}
+function applyRestore(){
+  const r=restoreNav;if(!r)return;
+  if(r.selCust&&S.customers.some(c=>c.id===r.selCust)){selCust=r.selCust;r.selCust=null}
+  if(r.selProj&&(r.selProj==="__none"||projs().some(p=>p.id===r.selProj))){selProj=r.selProj;r.selProj=null}
+  if(r.selAct&&known(r.selAct)){selAct=r.selAct;r.selAct=null}
+  if(r.selWork&&known(r.selWork)){selWork=r.selWork;r.selWork=null}
+  if(!r.selCust&&!r.selProj&&!r.selAct&&!r.selWork)restoreNav=null;
+}
 function renderView(){
+  applyRestore();
   if(selProj&&!projs().some(p=>p.id===selProj))selProj=null;
   if(selAct&&!known(selAct))selAct=null;
   if(selWork&&!known(selWork))selWork=null;
@@ -1200,6 +1233,7 @@ const navSnap=()=>({tab,selCust,selProj,selAct,selWork,selIn,cview});
 let navKey=null,popping=false;
 function navSync(){
   const s=navSnap(),k=JSON.stringify(s);
+  try{const keep={...s};if(restoreNav)["selCust","selProj","selAct","selWork"].forEach(f=>{if(!keep[f]&&restoreNav[f])keep[f]=restoreNav[f]});sessionStorage.setItem(NAVK,JSON.stringify(keep))}catch(e){}
   if(navKey===null){history.replaceState(s,"")}
   else if(k!==navKey&&!popping){history.pushState(s,"")}
   navKey=k;
@@ -1235,7 +1269,12 @@ const setFlush=f=>{flush=f};
 function afterCommit(){hlRow();document.querySelectorAll("button[title]:not([aria-label])").forEach(b=>b.setAttribute("aria-label",b.title));if(tab==="settings")window.scrollTo(0,0)}
 load();apply(S.cfg);
 let booted=false;
-function boot(){if(booted)return;booted=true;wireShell();booting=true;try{render()}finally{booting=false}if(supabaseConfigured)initSB();else sbMissingConfig()}
+function bootNav(){
+  const r=restoreNav;if(!r||!r.tab){restoreNav=null;return}
+  if(r.tab==="settings"){restoreNav=null;return}
+  tab=r.tab;cview=r.cview||"active";selIn=r.selIn||null;
+}
+function boot(){if(booted)return;booted=true;bootNav();wireShell();booting=true;try{render()}finally{booting=false}if(supabaseConfigured)initSB();else sbMissingConfig()}
 export { $, AS, AST, BUCKET, CT, D, DEF, ES, F, FLD, H2P, HK, IC, ICD, ICDL, ICE, ICP, ICV, INVDEF, IS, IV, IVBLANK, LOGO0, MON, NONE, P91, PDFJS, PDFW, PFL, PH, PHP, PVD, S, SB, SBT, SO, SV, T12, TERMS_SUPPLY, TERMS_WORK, UPK, UPL, UPQ, WS, XB, aStat, aTile, acBtns, actions, addActForm, addCustForm, addInvForm, addJobForm, addMatForm, addPhotos, addTaskForm, addTxForm, apply, ask, askHTML, autoOf, bizOf, busy, catChk, catFallback, chips, cl, closeSettings, cloudPhDel, cloudPhSet, col, cq, curPh, custFin, custJobs, custList, cview, dataToBlob, digits, drawPrev, dueTag, dupOf, editForm, esc, escRe, fdate, fetchAll, fillFromCust, findDate, fixCodes, fixNums, fld, flt, fsize, gT12, getChk, grid, gv, hide, hlRow, inF, inWords, initSB, invD, invHTML, invMirror, invTile, isAct, isMissingTable, isUp, isoD, ivBuild, ivClose, ivDownload, ivFile, ivFit, ivOpen, ivPdf, ivPrevClose, ivPrevOpen, ivRender, ivSave, ivUpClean, ivUpDone, ivUpForm, ivUpOpen, ivUpPick, ivUpReview, ivf, jn, jobOpts, jobsSorted, known, lastAdded, lastOf, load, loadH2P, loadPdfJs, loadPhLocal, longDate, mEntries, matRows, mergeCfg, mrow, navKey, navSnap, navSync, need, needPh, nextCode, nextInvNo, nextNum, nf, nr, num, okDate, openSettings, opts, overview, pFin, pTile, parseInv, pcode, pdfLimit, pdfReady, pdfText, pfOk, phReq, pk, placeOv, popping, projField, projHead, projs, readImg, readLogo, remPh, render, renderFlt, renderView, restoreBackup, rowsOf, save, saveAct, saveMat, savePhLocal, saveSettings, saveTask, sbApplyNext, sbDeny, sbFetch, sbLoginForm, sbMissingConfig, sbPullNext, sbPush, sbQueue, sbRun, sbStart, sbUpload, sbWatch, selAct, selCust, selProj, selWork, setPath, setStatus, settingsReturnTab, sgn, show, stCls, stLbl, stat, submitAdd, sumA, syncPaid, tab, taskRows, tbl, tfmt, th, ths, tin, tmpPh, toast, today, todayS, txTile, uid, upBar, updDD, v, vWorkOne, wInfo, wf, wireShell, workBody, wq, wtab, notify, subscribe, getRev, setFlush, afterCommit, boot };
 
 /* ---- customer-app submissions -> admin customers / projects ----
