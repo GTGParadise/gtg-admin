@@ -56,8 +56,16 @@ function syncPaid(){
 
 /* storage */
 const invMirror=()=>{try{return JSON.parse(localStorage.getItem("wmt_invd")||"{}")}catch(e){return{}}};
+/* entry date: the day a record was first entered (shown as "Added d/m/yy") */
+const edate=ts=>{ts=+ts;if(!ts)return"";const d=new Date(ts);return d.getDate()+"/"+(d.getMonth()+1)+"/"+String(d.getFullYear()).slice(-2)};
+const ent=r=>r&&r.created?`<div class="ent">Added ${edate(r.created)}</div>`:"";
+function stampNew(){
+  if(!SB.on||!SB.last)return;const now=Date.now();
+  [["customers","customers"],["jobs","projects"],["inv","invoices"],["tx","money_transactions"],["acts","activities"],["mats","project_materials"]].forEach(([k,t])=>{
+    const known=SB.last[t];(S[k]||[]).forEach(r=>{if(!r.created&&!(known&&known.has(r.id)))r.created=now})})
+}
 function save(){
-  syncPaid();sbQueue();
+  stampNew();syncPaid();sbQueue();
   try{localStorage.setItem("wmt_invd",JSON.stringify(Object.fromEntries((S.inv||[]).filter(i=>i.d).map(i=>[i.id,i.d]))))}catch(e){}
   try{localStorage.setItem("wmt_mats",JSON.stringify(S.mats||[]))}catch(e){}
   if(!SB.on){try{localStorage.setItem("wmt",JSON.stringify(S))}catch(e){toast("Could not save on this device – storage may be full")}}
@@ -313,12 +321,12 @@ async function sbFetch(){
   const st=await SB.client.from("app_settings").select("data").maybeSingle();if(st.error)throw st.error;
   const php={},byAct={};mt.forEach(r=>(r.photos||[]).forEach(p=>{if(p&&p.id&&p.path)php[p.id]=p.path}));ph.sort((a,b)=>a.position-b.position).forEach(r=>{php[r.id]=r.storage_path;(byAct[r.activity_id]=byAct[r.activity_id]||[]).push(r.id)});
   return{php,cfg:st.data?st.data.data:null,
-    customers:cu.filter(r=>!r.merged_into).map(r=>({id:r.id,code:r.code||"",name:r.name,phone:r.phone||"",whatsapp:r.whatsapp||"",email:r.email||"",address:r.address||"",type:r.customer_type||"Home",howknown:r.how_known||"",notes:r.notes||"",active:r.is_active!==false})),
-    jobs:pj.map(r=>({id:r.id,num:r.num,name:r.name,location:r.location,contact:r.contact,email:r.email,source:r.source,status:r.status,pending:r.pending,next:r.next_visit||"",note:r.note,customer:r.customer_id||""})),
-    inv:iv.map(r=>{const o={id:r.id,job:r.project_id||"",amt:+r.amount,status:r.status,ref:r.ref,date:r.invoice_date},d=r.details||invMirror()[r.id];if(d)o.d=d;return o}),
+    customers:cu.filter(r=>!r.merged_into).map(r=>({id:r.id,code:r.code||"",name:r.name,phone:r.phone||"",whatsapp:r.whatsapp||"",email:r.email||"",address:r.address||"",type:r.customer_type||"Home",howknown:r.how_known||"",notes:r.notes||"",active:r.is_active!==false,created:Date.parse(r.created_at)||0})),
+    jobs:pj.map(r=>({id:r.id,num:r.num,name:r.name,location:r.location,contact:r.contact,email:r.email,source:r.source,status:r.status,pending:r.pending,next:r.next_visit||"",note:r.note,customer:r.customer_id||"",created:Date.parse(r.created_at)||0})),
+    inv:iv.map(r=>{const o={id:r.id,job:r.project_id||"",amt:+r.amount,status:r.status,ref:r.ref,date:r.invoice_date,created:Date.parse(r.created_at)||0},d=r.details||invMirror()[r.id];if(d)o.d=d;return o}),
     acts:ac.map(r=>({id:r.id,job:r.project_id||"",title:r.title,date:r.activity_date,status:r.status,notes:r.notes,tin:r.time_in||"",tout:r.time_out||"",cost:+r.amount_spent||0,photos:byAct[r.id]||[],created:Date.parse(r.created_at)||0,...(r.from_activity?{from:r.from_activity}:{})})),
     mats:mt.map(matFromRow),
-    tx:tx.map(r=>({id:r.id,type:r.type,amt:+r.amount,cat:r.categories&&r.categories.length?r.categories:["Other"],job:r.project_id||"",date:r.tx_date,note:r.note,...(r.invoice_id?{inv:r.invoice_id}:{})}))};
+    tx:tx.map(r=>({id:r.id,type:r.type,amt:+r.amount,cat:r.categories&&r.categories.length?r.categories:["Other"],job:r.project_id||"",date:r.tx_date,note:r.note,created:Date.parse(r.created_at)||0,...(r.invoice_id?{inv:r.invoice_id}:{})}))};
 }
 async function sbStart(session){
   if(!isAdminUser(session.user))return sbDeny();
@@ -991,8 +999,8 @@ function projs(){const a=[...S.jobs].sort((x,y)=>(+x.num||0)-(+y.num||0));
   if(S.inv.some(i=>!known(i.job)))a.push({id:"__none",num:"–",name:"Unassigned"});return a}
 function mEntries(pid){
   const mine=x=>pid==="__none"?!known(x.job):x.job===pid,e=[];
-  S.acts.filter(a=>mine(a)&&known(a.job)&&a.status==="Completed"&&+a.cost>0).forEach(a=>e.push({id:a.id,date:a.date,what:a.title,who:"",src:"Task",amt:+a.cost}));
-  (S.mats||[]).filter(m=>mine(m)&&known(m.job)).forEach(m=>e.push({id:m.id,date:m.date,what:m.name+(m.qty?" ("+m.qty+")":""),who:m.who||"",src:"Raw material",amt:+m.amt||0}));
+  S.acts.filter(a=>mine(a)&&known(a.job)&&a.status==="Completed"&&+a.cost>0).forEach(a=>e.push({id:a.id,date:a.date,what:a.title,who:"",src:"Task",amt:+a.cost,created:a.created}));
+  (S.mats||[]).filter(m=>mine(m)&&known(m.job)).forEach(m=>e.push({id:m.id,date:m.date,what:m.name+(m.qty?" ("+m.qty+")":""),who:m.who||"",src:"Raw material",amt:+m.amt||0,created:m.created}));
   return e.filter(x=>inF(x.date)).sort((x,y)=>(x.date||"").localeCompare(y.date||""));
 }
 function pFin(pid){
@@ -1017,7 +1025,7 @@ function workBody(){
   const cards=list.map(j=>{const C=S.customers.find(c=>c.id===j.customer),mob=j.contact||(C&&C.phone)||"",due=dueTag(j.next,j.status);
     return`<div class="pc wrow click" data-rid="${j.id}" data-act="wopen" data-pid="${j.id}" title="Open project">
   <div class="wL"><div class="wr1"><span class="pill">${esc(pcode(j.num))}</span><b class="pn" title="${esc(j.name)}">${esc(j.name)}</b></div>
-  <div class="wr2 mu"><span class="ell1" title="${esc(j.location)}">${ICP}${esc(j.location)||"—"}</span><span class="ph">${mob?"📞 "+esc(mob):""}</span></div></div>
+  <div class="wr2 mu"><span class="ell1" title="${esc(j.location)}">${ICP}${esc(j.location)||"—"}</span><span class="ph">${mob?"📞 "+esc(mob):""}</span></div>${ent(j)}</div>
   <div class="wR"><div class="wdt">${fdate(j.next)}</div>${due}</div></div>`}).join("");
   return`${chips(wf,"wfilt")}
   ${cards?`<div class="pgrid cm">${cards}</div>`:(S.jobs.length?ES("Nothing here","No projects match this filter or search."):ES("No "+S.cfg.labels.work.toLowerCase()+"s yet","Add your first landscaping, home garden or rooftop garden to start tracking work, payments and invoices.",1))}`;
@@ -1039,13 +1047,13 @@ function vWorkOne(J){
   /* photos sit in their own line under the task name, so they never squeeze the columns */
   const trs=rows.map((a,i)=>[a,i+1]).reverse().map(([a,vn])=>{const hp=a.photos&&a.photos.length,rs=hp?' rowspan="2"':"";
     return`<tr data-rid="${a.id}"${hp?' class="hp"':""}><td class="vn"${rs}>${vn}</td>
-    <td class="wrap"><b>${esc(a.title)}</b></td>
+    <td class="wrap"><b>${esc(a.title)}</b>${ent(a)}</td>
     <td class="tm">${tfmt(a.tin)}</td><td class="tm">${tfmt(a.tout)}</td>
     <td class="tm">${fdate(a.date)}</td>
     <td class="tm">${+a.cost>0?num(a.cost):"—"}</td>
     <td class="wrap">${a.notes?`<div class="pre">${esc(a.notes)}</div>`:"—"}</td>
     <td class="act"${rs}><button class="ib" data-act="tedit" data-id="${a.id}" title="Edit task">${ICE}</button><button class="ib d" data-act="tdel" data-id="${a.id}" title="Delete task">${ICD}</button></td></tr>${hp?`<tr class="phr"><td colspan="6">${ths(a.photos)}</td></tr>`:""}`}).join("");
-  const mrs=[...mats].reverse().map(x=>`<tr data-rid="${x.id}"><td class="wrap"><b>${esc(x.name)}</b>${ths(x.photos)}</td><td class="tm">${num(x.amt)}</td><td class="wrap">${esc(x.qty)||"—"}</td><td class="tm">${fdate(x.date)}</td><td class="wrap any">${esc(x.who)||"—"}</td><td class="act"><button class="ib" data-act="medit" data-id="${x.id}" title="Edit material">${ICE}</button><button class="ib d" data-act="mdel" data-id="${x.id}" title="Delete material">${ICD}</button></td></tr>`).join("");
+  const mrs=[...mats].reverse().map(x=>`<tr data-rid="${x.id}"><td class="wrap"><b>${esc(x.name)}</b>${ent(x)}${ths(x.photos)}</td><td class="tm">${num(x.amt)}</td><td class="wrap">${esc(x.qty)||"—"}</td><td class="tm">${fdate(x.date)}</td><td class="wrap any">${esc(x.who)||"—"}</td><td class="act"><button class="ib" data-act="medit" data-id="${x.id}" title="Edit material">${ICE}</button><button class="ib d" data-act="mdel" data-id="${x.id}" title="Delete material">${ICD}</button></td></tr>`).join("");
   const headT=[["Visit count","vn"],["Task name"],["In time"],["Out time"],["Visit date"],["Amount"],["Notes"],["Actions","act"]];
   const headM=[["Material"],["Amount"],["Quantity"],["Bought on"],["Who"],["Actions","act"]];
   const stOpts=["Not started","In progress","Completed"];if(!stOpts.includes(J.status))stOpts.push(J.status);
@@ -1148,7 +1156,7 @@ async function saveMat(pid,rec){
 /* project tile used on Money and Invoices */
 function pTile(p,mode,click){
   const f=pFin(p.id),n=mode==="inv"?f.inv.length:mode==="money"?f.tx.length:f.tx.length+f.inv.length;
-  let left=`<span class="pill">${p.id==="__none"?"No project":esc(pcode(p.num))}</span><b class="pn" title="${esc(p.name)}">${esc(p.name)}</b><div class="mu">${n} record${n===1?"":"s"}</div>`,right;
+  let left=`<span class="pill">${p.id==="__none"?"No project":esc(pcode(p.num))}</span><b class="pn" title="${esc(p.name)}">${esc(p.name)}</b><div class="mu">${n} record${n===1?"":"s"}</div>${ent(p)}`,right;
   if(mode==="money")right=mrow("Income",num(f.income),"gr")+mrow("Expenses",num(f.exp),"rd")+mrow("Net",sgn(f.net),col(f.net));
   else if(mode==="inv")right=mrow("Invoiced",num(f.invd))+mrow("Paid",num(f.paid),"gr")+mrow("Pending",num(f.pend),"am");
   else{
@@ -1160,11 +1168,11 @@ function pTile(p,mode,click){
 }
 function txTile(t){const i=t.type==="Income",nt=cl(t).join(", ");
   return`<div class="pc" data-rid="${t.id}"><div class="L"><span class="pill ${i?"gr":"rd"}">${esc(t.type)}</span><b class="pn ${i?"gr":"rd"}">${i?"+":"−"}${num(t.amt)}</b><div class="mu ell2" title="${esc(nt)}">${esc(nt)}</div></div>
-  <div class="R">${acBtns("tx",t.id,!!t.inv)}<div class="mu">${esc(t.date)}</div>${t.note?`<div class="mu ell2" title="${esc(t.note)}">${esc(t.note)}</div>`:""}${t.inv?'<div class="mu">🔗 Paid invoice</div>':""}</div></div>`}
+  <div class="R">${acBtns("tx",t.id,!!t.inv)}<div class="mu">${esc(t.date)}</div>${ent(t)}${t.note?`<div class="mu ell2" title="${esc(t.note)}">${esc(t.note)}</div>`:""}${t.inv?'<div class="mu">🔗 Paid invoice</div>':""}</div></div>`}
 const ICV=SV('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>'),ICDL=SV('<path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/>');
 function invTile(i){
   const d=invD(i);
-  return`<div class="pc ivc" data-rid="${i.id}"><div class="L"><span class="pill">${esc(d.no||i.ref||"Invoice")}</span><b class="pn">${num(i.amt)}</b>${d.up?`<div class="mu ell2" title="${esc(d.file.name)}">📎 ${esc(d.file.name)}</div>`:`<div class="mu ell2" title="${esc(d.title)}">${esc(d.title||d.cust)||"—"}</div>`}</div>
+  return`<div class="pc ivc" data-rid="${i.id}"><div class="L"><span class="pill">${esc(d.no||i.ref||"Invoice")}</span><b class="pn">${num(i.amt)}</b>${d.up?`<div class="mu ell2" title="${esc(d.file.name)}">📎 ${esc(d.file.name)}</div>`:`<div class="mu ell2" title="${esc(d.title)}">${esc(d.title||d.cust)||"—"}</div>`}${ent(i)}</div>
   <div class="R"><div class="ac"><button class="ib" data-act="ivview" data-id="${i.id}" title="View PDF">${ICV}</button><button class="ib" data-act="ivdl" data-id="${i.id}" title="Download PDF">${ICDL}</button><button class="ib" data-act="edit" data-k="inv" data-id="${i.id}" title="Edit">${ICE}</button><button class="ib d" data-act="del" data-k="inv" data-id="${i.id}" title="Delete">${ICD}</button></div><div class="mu">${fdate(i.date)}</div><select data-k="inv" data-id="${i.id}" data-set="status">${opts(IS,i.status)}</select></div></div>`}
 function projHead(){return`<div class="xbar">${XB}</div>`}
 const grid=(a,fn,empty)=>a.length?`<div class="pgrid">${a.map(fn).join("")}</div>`:`<div class="empty">${empty}</div>`;
@@ -1184,7 +1192,7 @@ function custList(){
   if(!S.customers.length)return ES("No customers yet","Add your customers once, then link every project, invoice and visit to them.","cust");
   const a=S.customers.filter(c=>isAct(c)===(cview==="active")).filter(c=>!q||[c.name,c.code,c.email,c.address].some(x=>String(x||"").toLowerCase().includes(q))||(qd&&digits(c.phone).includes(qd))||S.jobs.some(j=>j.customer===c.id&&String(j.location||"").toLowerCase().includes(q))).sort((x,y)=>x.name.localeCompare(y.name));
   return a.length?`<div class="pgrid">${a.map(c=>`<div class="pc click" data-act="csel" data-id="${c.id}" data-rid="${c.id}">
-  <div class="L"><span class="pill">${esc(c.code||c.type)}</span><b class="pn" title="${esc(c.name)}">${esc(c.name)}</b><div class="mu ell2" title="${esc(c.address)}">${ICP}${esc(c.address)||"—"}</div></div>
+  <div class="L"><span class="pill">${esc(c.code||c.type)}</span><b class="pn" title="${esc(c.name)}">${esc(c.name)}</b><div class="mu ell2" title="${esc(c.address)}">${ICP}${esc(c.address)||"—"}</div>${ent(c)}</div>
   <div class="R">${acBtns("customers",c.id)}<div class="mu ell2" title="${esc(c.phone)}">📞 ${esc(c.phone)||"—"}</div></div></div>`).join("")}</div>`:`<div class="empty">${q?"No customer matches your search.":"No "+cview+" customers."}</div>`;
 }
 
@@ -1294,7 +1302,7 @@ function bootNav(){
   tab=r.tab;cview=r.cview||"active";selIn=r.selIn||null;
 }
 function boot(){if(booted)return;booted=true;bootNav();wireShell();booting=true;try{render()}finally{booting=false}if(supabaseConfigured)initSB();else sbMissingConfig()}
-export { $, AS, AST, BUCKET, CT, D, DEF, ES, F, FLD, H2P, HK, IC, ICD, ICDL, ICE, ICP, ICV, INVDEF, IS, IV, IVBLANK, LOGO0, MON, NONE, P91, PDFJS, PDFW, PFL, PH, PHP, PVD, S, SB, SBT, SO, SV, T12, TERMS_SUPPLY, TERMS_WORK, UPK, UPL, UPQ, WS, XB, aStat, aTile, acBtns, actions, addActForm, addCustForm, addInvForm, addJobForm, addMatForm, addPhotos, addTaskForm, addTxForm, apply, ask, askHTML, autoOf, bizOf, busy, catChk, catFallback, chips, cl, closeSettings, cloudPhDel, cloudPhSet, col, cq, curPh, custFin, custJobs, custList, cview, dataToBlob, digits, drawPrev, dueTag, dupOf, editForm, esc, escRe, fdate, fetchAll, fillFromCust, findDate, fixCodes, fixNums, fld, flt, fsize, gT12, getChk, grid, gv, hide, hlRow, inF, inWords, initSB, invD, invHTML, invMirror, invTile, isAct, isMissingTable, isUp, isoD, ivBuild, ivClose, ivDownload, ivFile, ivFit, ivOpen, ivPdf, ivPrevClose, ivPrevOpen, ivRender, ivSave, ivUpClean, ivUpDone, ivUpForm, ivUpOpen, ivUpPick, ivUpReview, ivf, jn, jobOpts, jobsSorted, known, lastAdded, lastOf, load, loadH2P, loadPdfJs, loadPhLocal, longDate, mEntries, matRows, mergeCfg, mrow, navKey, navSnap, navSync, need, needPh, nextCode, nextInvNo, nextNum, nf, nr, num, okDate, openSettings, opts, overview, pFin, pTile, parseInv, pcode, pdfLimit, pdfReady, pdfText, pfOk, phReq, pk, placeOv, popping, projField, projHead, projs, readImg, readLogo, remPh, render, renderFlt, renderView, restoreBackup, rowsOf, save, saveAct, saveMat, savePhLocal, saveSettings, saveTask, sbApplyNext, sbDeny, sbFetch, sbLoginForm, sbMissingConfig, sbPullNext, sbPush, sbQueue, sbRun, sbStart, sbUpload, sbWatch, selAct, selCust, selProj, selWork, setPath, setStatus, settingsReturnTab, sgn, show, stCls, stLbl, stat, submitAdd, sumA, syncPaid, tab, taskRows, tbl, tfmt, th, ths, tin, tmpPh, toast, today, todayS, txTile, uid, upBar, updDD, v, vWorkOne, wInfo, wf, wireShell, workBody, wq, wtab, notify, subscribe, getRev, setFlush, afterCommit, boot };
+export { edate, ent, $, AS, AST, BUCKET, CT, D, DEF, ES, F, FLD, H2P, HK, IC, ICD, ICDL, ICE, ICP, ICV, INVDEF, IS, IV, IVBLANK, LOGO0, MON, NONE, P91, PDFJS, PDFW, PFL, PH, PHP, PVD, S, SB, SBT, SO, SV, T12, TERMS_SUPPLY, TERMS_WORK, UPK, UPL, UPQ, WS, XB, aStat, aTile, acBtns, actions, addActForm, addCustForm, addInvForm, addJobForm, addMatForm, addPhotos, addTaskForm, addTxForm, apply, ask, askHTML, autoOf, bizOf, busy, catChk, catFallback, chips, cl, closeSettings, cloudPhDel, cloudPhSet, col, cq, curPh, custFin, custJobs, custList, cview, dataToBlob, digits, drawPrev, dueTag, dupOf, editForm, esc, escRe, fdate, fetchAll, fillFromCust, findDate, fixCodes, fixNums, fld, flt, fsize, gT12, getChk, grid, gv, hide, hlRow, inF, inWords, initSB, invD, invHTML, invMirror, invTile, isAct, isMissingTable, isUp, isoD, ivBuild, ivClose, ivDownload, ivFile, ivFit, ivOpen, ivPdf, ivPrevClose, ivPrevOpen, ivRender, ivSave, ivUpClean, ivUpDone, ivUpForm, ivUpOpen, ivUpPick, ivUpReview, ivf, jn, jobOpts, jobsSorted, known, lastAdded, lastOf, load, loadH2P, loadPdfJs, loadPhLocal, longDate, mEntries, matRows, mergeCfg, mrow, navKey, navSnap, navSync, need, needPh, nextCode, nextInvNo, nextNum, nf, nr, num, okDate, openSettings, opts, overview, pFin, pTile, parseInv, pcode, pdfLimit, pdfReady, pdfText, pfOk, phReq, pk, placeOv, popping, projField, projHead, projs, readImg, readLogo, remPh, render, renderFlt, renderView, restoreBackup, rowsOf, save, saveAct, saveMat, savePhLocal, saveSettings, saveTask, sbApplyNext, sbDeny, sbFetch, sbLoginForm, sbMissingConfig, sbPullNext, sbPush, sbQueue, sbRun, sbStart, sbUpload, sbWatch, selAct, selCust, selProj, selWork, setPath, setStatus, settingsReturnTab, sgn, show, stCls, stLbl, stat, submitAdd, sumA, syncPaid, tab, taskRows, tbl, tfmt, th, ths, tin, tmpPh, toast, today, todayS, txTile, uid, upBar, updDD, v, vWorkOne, wInfo, wf, wireShell, workBody, wq, wtab, notify, subscribe, getRev, setFlush, afterCommit, boot };
 
 /* ---- customer-app submissions -> admin customers / projects ----
    Called by the bell (src/components/Bell.jsx) with the orders + subscriptions the customer app has submitted.
