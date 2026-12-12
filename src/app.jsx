@@ -31,6 +31,12 @@ export default function App() {
         </div>
         <div className="hr">
           <Bell />
+          <button className="hbtn" id="dlxl" data-act="dlxl" aria-label="Download all data as Excel" title="Download all data (Excel)" hidden>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 3v12" /><path d="m7 11 5 5 5-5" /><path d="M5 21h14" />
+            </svg>
+          </button>
           <button className="gear" id="gear" aria-label="Settings">⚙</button>
           <button className="signout" id="signout" data-act="sbOut" aria-label="Sign out" title="Sign out" hidden>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
@@ -545,4 +551,23 @@ body{background:radial-gradient(ellipse at 8% 0%,#e3f3e7 0,transparent 42%),#f5f
 #gtg-legacy-root .tag{font-size:13px;font-weight:600;color:#e2f7e8;letter-spacing:.1px}
 `;
 injectCss('visual-refresh', REFRESH_CSS);
+
+/* Header action buttons: one consistent, professional set (bell, download, settings, sign out) */
+const HEADER_CSS = String.raw`
+.hr{gap:8px}
+.hr .bellb,.hr .gear,.hr .hbtn,.hr .signout{
+  width:42px;height:42px;min-width:42px;padding:0;border-radius:12px;display:inline-grid;place-items:center;
+  border:0;background:rgba(255,255,255,.14);color:#fff;
+  font-size:20px;line-height:1;cursor:pointer;transition:background .15s ease}
+.hr .bellb:hover,.hr .gear:hover,.hr .hbtn:hover,.hr .signout:hover{background:rgba(255,255,255,.26)}
+.hr .bellb:active,.hr .gear:active,.hr .hbtn:active,.hr .signout:active{background:rgba(255,255,255,.3)}
+.hr .hbtn:disabled{opacity:.55;cursor:progress}
+.hr .signout span{display:none}
+.hr [hidden]{display:none!important}
+@media(min-width:640px){
+  .hr .signout{width:auto;padding:0 14px;display:inline-flex;align-items:center;gap:8px;font:600 13px/1 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  .hr .signout span{display:inline}
+}
+`;
+injectCss('header-actions', HEADER_CSS);
 
