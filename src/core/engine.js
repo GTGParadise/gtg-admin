@@ -1,4 +1,5 @@
 import { supabase, supabaseConfigured, isAdminUser } from "../lib/supabase.js";
+import { buildXlsx, prettyHeader } from "../lib/xlsx.js";
 const WS=["Not started","In progress","On hold","Completed"];
 const IS=["Not sent","Sent – pending","Processing","Paid"];
 const TERMS_SUPPLY=["Materials have been supplied as per the specifications mentioned in this invoice.","Once materials are supplied/installed, returns or replacements will not be accepted except for manufacturing defects, where applicable.","GTG Paradise will not be responsible for damage caused by improper usage, third-party work, water scarcity, heavy rain, natural calamities or unforeseen site conditions.","Payment is due upon receipt of the invoice.","Acceptance of this invoice constitutes acceptance of the above terms and conditions."];
@@ -456,6 +457,22 @@ const actions={
   logoPick(){$("#logof").click()},
   logoClear(){D.logo="";render()},
   sbNow(){if(!SB.on)return toast("Not connected to Supabase");SB.dirty=true;sbRun()},
+  async dlxl(btn){
+    if(!SB.client||!SB.on)return toast("Sign in to download your data");
+    if(btn.disabled)return;btn.disabled=true;toast("Preparing Excel file…");
+    try{
+      const NM={customers:"Customers",projects:"Projects",invoices:"Invoices",activities:"Activities",money_transactions:"Money",activity_photos:"Activity photos",project_materials:"Raw materials"};
+      const sheets=[];
+      for(const t of SBT){
+        if(t==="project_materials"&&SB.noMat)continue;
+        const rows=await fetchAll(t),keys=[...rows.reduce((s,r)=>{Object.keys(r).forEach(k=>s.add(k));return s},new Set())];
+        sheets.push({name:NM[t]||t,headers:keys.map(prettyHeader),rows:rows.map(r=>keys.map(k=>r[k]))});
+      }
+      const a=document.createElement("a");a.href=URL.createObjectURL(buildXlsx(sheets));a.download="GTG-Paradise-data-"+today()+".xlsx";
+      document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+      toast("Excel file downloaded");
+    }catch(e){toast("Could not download: "+(e.message||e))}finally{btn.disabled=false}
+  },
   async sbOut(){if(!SB.client||!SB.on)return toast("Not signed in");
     if(SB.busy||SB.dirty)return toast("Wait for the sync to finish, then sign out");
     if(!await ask("Sign out? The copy on this device is cleared; your data stays safe in Supabase.","Yes, sign out"))return;
@@ -1250,7 +1267,7 @@ function render(){
   const L=S.cfg.labels;
   $("#ttl").textContent=S.cfg.appName;
   const welcome=$("#welcome");if(welcome){const raw=String(SB.who||"").trim();const name=raw.includes("@")?raw.split("@")[0].replace(/[._-]+/g," ").trim().split(/\s+/)[0]:raw.split(/\s+/)[0];welcome.textContent=SB.on&&name?"Welcome back, "+name.charAt(0).toUpperCase()+name.slice(1)+"!":"Welcome back!";}
-  const signoutBtn=$("#signout");if(signoutBtn)signoutBtn.hidden=!SB.on;
+  const signoutBtn=$("#signout");if(signoutBtn)signoutBtn.hidden=!SB.on;const dlBtn=$("#dlxl");if(dlBtn)dlBtn.hidden=!SB.on;
   $(".logo").innerHTML=S.cfg.logo?`<img src="${esc(S.cfg.logo)}" alt="">`:LOGO0;
   $("#fab").style.display=tab==="settings"||tab==="money"||tab==="act"||tab==="website"||tab==="inbox"?"none":"";
   $("#fab").setAttribute("aria-label",{work:selWork?(wtab==="mats"?"Add material":"Add task"):"Add project",money:"Add money entry",inv:"Add invoice",act:"Add activity",cust:"Add customer"}[tab]||"Add");
