@@ -1,5 +1,5 @@
 import Html from '../components/Html.jsx';
-import { AST, ES, ICD, ICE, S, XB, aStat, aTile, dueTag, esc, jobsSorted, opts, pcode, selAct, tbl, ths } from '../core/engine.js';
+import { AST, ES, ent, ICD, ICE, S, XB, aStat, aTile, dueTag, esc, jobsSorted, opts, pcode, selAct, tbl, ths } from '../core/engine.js';
 import injectCss from '../components/injectCss.js';
 
 /* ---- styles for this tab ---- */
@@ -16,7 +16,7 @@ function vAct(){
   const kid=id=>f.a.find(x=>x.from===id);
   const trs=rows.map(a=>{const k=kid(a.id),np=(a.photos||[]).length;
     return`<tr data-rid="${a.id}"><td><input type="date" value="${esc(a.date)}" data-k="acts" data-id="${a.id}" data-set="date"></td>
-    <td class="wrap"><b>${esc(a.title)}</b>${np?` <span class="mu">📷${np}</span>`:""}${a.notes?`<div class="mu clamp">${esc(a.notes)}</div>`:""}</td>
+    <td class="wrap"><b>${esc(a.title)}</b>${np?` <span class="mu">📷${np}</span>`:""}${ent(a)}${a.notes?`<div class="mu clamp">${esc(a.notes)}</div>`:""}</td>
     <td><select data-k="acts" data-id="${a.id}" data-set="status">${opts(AST,a.status)}</select></td>
     <td class="wrap">${k?`${esc(k.title)} <span class="mu">${esc(k.date)}</span>`:"—"}</td>
     <td class="act"><button class="ib" data-act="aedit" data-id="${a.id}" title="Edit">${ICE}</button><button class="ib d" data-act="adel" data-id="${a.id}" title="Delete">${ICD}</button></td></tr>`}).join("");
