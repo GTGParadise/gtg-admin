@@ -352,9 +352,13 @@ main{padding-bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .dt.cp.tk th.act,.dt.cp.tk td.act{width:66px;padding:0 2px;white-space:nowrap}
 .dt.cp.tk td.act .ib{min-width:28px}
 
-.xbar{display:flex;justify-content:flex-end;margin:0 0 8px}
-.xbtn{flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--bd);background:#fff;color:var(--mu);display:grid;place-items:center;padding:0;box-shadow:var(--shadow)}
-.xbtn svg{width:18px;height:18px}.xbtn:hover{background:var(--soft);color:var(--brand)}
+.ent{font-size:11px;line-height:1.3;color:var(--mu);font-weight:500;margin-top:1px;white-space:nowrap}
+/* close (X): sits in the top-right corner of the first card instead of taking its own row */
+.xbar{position:relative;height:0;margin:0;z-index:5}
+.xbtn{position:absolute;right:8px;top:16px;flex:none;width:28px;height:28px;border-radius:50%;border:0;background:var(--fi);color:var(--mu);display:grid;place-items:center;padding:0;box-shadow:none;cursor:pointer}
+.xbtn::after{content:"";position:absolute;inset:-8px}
+.xbtn svg{width:15px;height:15px}.xbtn:hover,.xbtn:active{background:#fee2e2;color:var(--rd)}
+.xbar+.pgrid .pc:first-child .R{padding-right:34px}.xbar+.card{padding-right:44px}
 .card .row .mini{flex:1;min-width:0}
 .card .row{gap:10px}
 
