@@ -1045,7 +1045,7 @@ function vWorkOne(J){
     <td class="tm">${+a.cost>0?num(a.cost):"—"}</td>
     <td class="wrap">${a.notes?`<div class="pre">${esc(a.notes)}</div>`:"—"}</td>
     <td class="act"${rs}><button class="ib" data-act="tedit" data-id="${a.id}" title="Edit task">${ICE}</button><button class="ib d" data-act="tdel" data-id="${a.id}" title="Delete task">${ICD}</button></td></tr>${hp?`<tr class="phr"><td colspan="6">${ths(a.photos)}</td></tr>`:""}`}).join("");
-  const mrs=mats.map(x=>`<tr data-rid="${x.id}"><td class="wrap"><b>${esc(x.name)}</b>${ths(x.photos)}</td><td class="tm">${num(x.amt)}</td><td class="wrap">${esc(x.qty)||"—"}</td><td class="tm">${fdate(x.date)}</td><td class="wrap any">${esc(x.who)||"—"}</td><td class="act"><button class="ib" data-act="medit" data-id="${x.id}" title="Edit material">${ICE}</button><button class="ib d" data-act="mdel" data-id="${x.id}" title="Delete material">${ICD}</button></td></tr>`).join("");
+  const mrs=[...mats].reverse().map(x=>`<tr data-rid="${x.id}"><td class="wrap"><b>${esc(x.name)}</b>${ths(x.photos)}</td><td class="tm">${num(x.amt)}</td><td class="wrap">${esc(x.qty)||"—"}</td><td class="tm">${fdate(x.date)}</td><td class="wrap any">${esc(x.who)||"—"}</td><td class="act"><button class="ib" data-act="medit" data-id="${x.id}" title="Edit material">${ICE}</button><button class="ib d" data-act="mdel" data-id="${x.id}" title="Delete material">${ICD}</button></td></tr>`).join("");
   const headT=[["Visit count","vn"],["Task name"],["In time"],["Out time"],["Visit date"],["Amount"],["Notes"],["Actions","act"]];
   const headM=[["Material"],["Amount"],["Quantity"],["Bought on"],["Who"],["Actions","act"]];
   const stOpts=["Not started","In progress","Completed"];if(!stOpts.includes(J.status))stOpts.push(J.status);
