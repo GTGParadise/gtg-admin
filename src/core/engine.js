@@ -1285,6 +1285,7 @@ function navSync(){
   navKey=k;
 }
 window.addEventListener("popstate",e=>{
+  if($(".cx-bg")){window.dispatchEvent(new Event("gtg:ca-back"));history.pushState(navSnap(),"");return}
   if($("#ivp").classList.contains("on")&&!$("#ov2").classList.contains("on")){ivPrevClose();history.pushState(navSnap(),"");return}
   if($("#iv").classList.contains("on")&&!$("#ov2").classList.contains("on")){ivClose();history.pushState(navSnap(),"");return}
   const ov2=$("#ov2").classList.contains("on"),ov=$("#ov").classList.contains("on");
