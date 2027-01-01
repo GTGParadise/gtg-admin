@@ -35,23 +35,27 @@ const css = String.raw`.ca-gate{max-width:380px;margin:28px auto;padding:20px;ba
 .cx-btn.pri{background:#1f6b3a;border-color:#1f6b3a;color:#fff;font-weight:600}.cx-btn.ghost{background:transparent;color:#fff;border-color:rgba(255,255,255,.5)}.cx-btn:disabled{opacity:.6}
 .cx-muted{color:#64748b;font-size:14px}.cx-err{color:#c62828;font-size:13px;margin:6px 0}.cx-ok{color:#1f6b3a;font-size:13px;margin:6px 0}
 .cx-panel{background:#fff;border:1px solid #e3e8e4;border-radius:12px;padding:14px;max-width:460px}.cx-panel h4{margin:10px 0 6px;color:#14532d}.cx-panel h4:first-child{margin-top:0}
-.cx-bg{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:100000;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:16px}
-.cx-box{background:#fff;color:#1a2433;border-radius:12px;padding:16px;width:100%;max-width:460px;margin:auto}.cx-box h3{margin:0 0 10px;color:#1f6b3a}
+.cx-bg{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:100000;display:flex;align-items:center;justify-content:center;padding:32px 24px}
+.cx-box{background:#fff;color:#1a2433;border-radius:12px;padding:16px;width:100%;max-width:420px;max-height:75vh;max-height:75dvh;overflow-y:auto;overscroll-behavior:contain}.cx-box h3{margin:0 0 10px;color:#1f6b3a}
 .cx-f{display:block;margin:0 0 10px;font-size:13px}.cx-f>span{display:block;margin-bottom:3px;font-weight:600}
-.cx-f input:not([type=checkbox]):not([type=file]),.cx-f textarea{width:100%;box-sizing:border-box;padding:8px;border:1px solid #cfd8d2;border-radius:8px;font:inherit;font-size:14px}
+.cx-f input:not([type=checkbox]):not([type=file]),.cx-f textarea,.cx-f select{width:100%;box-sizing:border-box;padding:8px;border:1px solid #cfd8d2;border-radius:8px;font:inherit;font-size:14px}
 .cx-f.inline{display:flex;gap:8px;align-items:center}.cx-f.inline>span{margin:0}.cx-f .mono{font-family:ui-monospace,monospace;font-size:12px}
 .cx-prev{width:90px;height:90px;object-fit:cover;border-radius:8px;display:block;margin-bottom:6px}
-.cx-row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}`;
+.cx-row{display:flex;gap:8px;justify-content:flex-end;position:sticky;bottom:-16px;background:#fff;margin:12px -16px -16px;padding:12px 16px}`;
 injectCss('customer-app', css);
 
 const ADMIN_URL = String(import.meta.env.VITE_ADMIN_SUPABASE_URL || '').trim().replace(/\/+$/, '');
 const ADMIN_KEY = String(import.meta.env.VITE_ADMIN_SUPABASE_ANON_KEY || '').trim();
 const TABS = [...TABLE_SECTIONS.map((s) => [s.key, s.label]), ['plans', 'Plans'], ['packages', 'Packages'], ['about', 'About'], ['settings', 'Settings']];
 
+const AUTH_KEY = 'gtg-customer-editor', SEC_KEY = 'gtg_ca_sec';
+// sessionStorage: survives a refresh, cleared when the browser tab is closed
+const makeClient = () => createClient(ADMIN_URL, ADMIN_KEY, { auth: { persistSession: true, storage: window.sessionStorage, autoRefreshToken: true, detectSessionInUrl: false, storageKey: AUTH_KEY } });
+
 /**
  * Customer App tab. Asks for the admin login (checked against the ADMIN database), then shows an editor for the
  * customer app's content. Every read/write goes through the `admin-bridge` Edge Function in the customer
- * project, which re-checks this admin token. The login lives in memory only: leaving the tab locks it again.
+ * project, which re-checks this admin token. The login survives a refresh; leaving the tab locks it again.
  */
 export default function CustomerAppTab() {
   const [token, setToken] = useState('');
@@ -59,11 +63,22 @@ export default function CustomerAppTab() {
   const [pw, setPw] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const [sec, setSec] = useState('gallery');
+  const [sec, setSec] = useState(() => sessionStorage.getItem(SEC_KEY) || 'gallery');
+  useEffect(() => { sessionStorage.setItem(SEC_KEY, sec); }, [sec]);
   const client = useRef(null);
   const tokenRef = useRef('');
   tokenRef.current = token;
   const api = useCallback(makeApi(() => tokenRef.current), []);
+  const watch = (c) => c.auth.onAuthStateChange((ev, s) => { if (ev === 'TOKEN_REFRESHED' && s) setToken(s.access_token); });
+
+  useEffect(() => {   // after a refresh: reopen the editor if still signed in
+    if (!ADMIN_URL || !ADMIN_KEY || !sessionStorage.getItem(AUTH_KEY)) return;
+    const c = makeClient();
+    client.current = c; watch(c);
+    c.auth.getSession().then(({ data }) => {
+      if (client.current === c && data.session && isAdminUser(data.session.user)) setToken(data.session.access_token);
+    });
+  }, []);
 
   useEffect(() => () => {
     const c = client.current;
@@ -75,12 +90,11 @@ export default function CustomerAppTab() {
     if (!ADMIN_URL || !ADMIN_KEY) return setErr('The admin database is not configured (VITE_ADMIN_SUPABASE_URL / _ANON_KEY).');
     setBusy(true); setErr('');
     try {
-      // separate client, never stored: it must not touch the main app session
-      const c = createClient(ADMIN_URL, ADMIN_KEY, { auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'gtg-customer-editor' } });
+      const c = makeClient();   // separate client: it must not touch the main app session
       const { data, error } = await c.auth.signInWithPassword({ email: email.trim(), password: pw });
       if (error) throw error;
       if (!isAdminUser(data.user)) { await c.auth.signOut({ scope: 'local' }); throw new Error('This account is not an admin.'); }
-      c.auth.onAuthStateChange((ev, s) => { if (ev === 'TOKEN_REFRESHED' && s) setToken(s.access_token); });
+      watch(c);
       client.current = c;
       setPw('');
       setToken(data.session.access_token);
