@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { SPEC } from './spec.js';
 import { imgUrl } from './api.js';
 
@@ -19,6 +19,19 @@ export default function EditModal({ table, initial, api, onSubmit, onClose }) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k, v) => setF((p) => ({ ...p, [k]: v }));
+
+  useEffect(() => {
+    window.addEventListener('gtg:ca-back', onClose);
+    return () => window.removeEventListener('gtg:ca-back', onClose);
+  }, [onClose]);
+
+  const [cats, setCats] = useState([]);   // from the Categories section
+  useEffect(() => {
+    if (table !== 'plants') return;
+    api('list', { table: 'plant_types' })
+      .then((r) => setCats([...r.rows].sort((a, b) => (a.sort_order ?? 999) - (b.sort_order ?? 999))))
+      .catch((e) => setErr(e.message));
+  }, [api, table]);
 
   async function pick(k, file) {
     if (!file) return;
@@ -56,7 +69,13 @@ export default function EditModal({ table, initial, api, onSubmit, onClose }) {
         {spec.fields.map(([k, label, t]) => (
           <label key={k} className={'cx-f' + (t === 'check' ? ' inline' : '')}>
             <span>{label}</span>
-            {t === 'textarea' || t === 'lines' ? <textarea rows={t === 'lines' ? 5 : 3} value={f[k]} onChange={(e) => set(k, e.target.value)} />
+            {table === 'plants' && k === 'category' ? (
+              <select value={f[k]} onChange={(e) => set(k, e.target.value)}>
+                <option value="">Select a category</option>
+                {f[k] && !cats.some((c) => c.key === f[k]) && <option value={f[k]}>{f[k]}</option>}
+                {cats.map((c) => <option key={c.id} value={c.key}>{c.label || c.key}</option>)}
+              </select>
+            ) : t === 'textarea' || t === 'lines' ? <textarea rows={t === 'lines' ? 5 : 3} value={f[k]} onChange={(e) => set(k, e.target.value)} />
               : t === 'json' ? <textarea rows={4} className="mono" value={f[k]} onChange={(e) => set(k, e.target.value)} />
               : t === 'check' ? <input type="checkbox" checked={!!f[k]} onChange={(e) => set(k, e.target.checked)} />
               : t === 'image' ? (<>
